@@ -1,0 +1,53 @@
+{
+  "name": "@alvorada/api",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "nest start --watch",
+    "build": "nest build",
+    "start": "node dist/main",
+    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "type-check": "tsc --noEmit",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@alvorada/shared": "workspace:*",
+    "@clerk/backend": "^2.29.2",
+    "@microsoft/kiota-abstractions": "1.0.0-preview.99",
+    "@microsoft/kiota-http-fetchlibrary": "1.0.0-preview.20",
+    "@microsoft/microsoft-graph-client": "^3.0.7",
+    "@microsoft/microsoft-graph-types": "^2.40.0",
+    "@microsoft/msgraph-sdk": "1.0.0-preview.77",
+    "@nestjs/common": "^10.3.0",
+    "@nestjs/config": "^3.1.1",
+    "@nestjs/core": "^10.3.0",
+    "@nestjs/schedule": "^4.0.0",
+    "@nestjs/platform-express": "^10.3.0",
+    "@prisma/client": "^5.7.1",
+    "axios": "^1.6.2",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.3",
+    "@nestjs/bullmq": "^10.0.1",
+    "bullmq": "^5.0.0",
+    "he": "^1.2.0",
+    "ioredis": "^5.3.2",
+    "openai": "^4.20.1",
+    "reflect-metadata": "^0.1.13",
+    "rxjs": "^7.8.1",
+    "striptags": "^3.2.0"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^10.2.1",
+    "@nestjs/schematics": "^10.0.3",
+    "@types/express": "^4.17.21",
+    "@types/he": "^1.2.3",
+    "@types/node": "^20.10.5",
+    "@types/striptags": "^3.1.1",
+    "@typescript-eslint/eslint-plugin": "^6.15.0",
+    "@typescript-eslint/parser": "^6.15.0",
+    "eslint": "^8.56.0",
+    "prisma": "^5.7.1",
+    "typescript": "^5.3.3"
+  }
+}
