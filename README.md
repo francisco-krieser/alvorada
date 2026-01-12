@@ -412,6 +412,63 @@ Please try again with the following email thread:
 3. Access token is used directly with Microsoft Graph API
 4. No token storage in database (handled by Clerk)
 
+### Incremental Sync with Delta Queries
+
+The system uses **Microsoft Graph delta queries** to efficiently sync only new and changed emails, avoiding full re-syncs on every run.
+
+#### How It Works
+
+1. **Initial Sync**: On the first sync, the system calls `/me/mailFolders/inbox/messages/delta` without a delta token
+   - Fetches all messages from the inbox
+   - Receives a `@odata.deltaLink` in the response
+   - Stores this delta link in the `SyncState` table
+
+2. **Incremental Sync**: On subsequent syncs, the system uses the stored delta link
+   - Calls the delta link directly (provided by Microsoft Graph)
+   - Receives only messages that have been:
+     - **Created** (new emails)
+     - **Updated** (modified emails)
+     - **Deleted** (marked with `@removed` property)
+   - Gets a new delta link for the next sync
+
+3. **Delta Token Expiration**: Delta tokens can expire (HTTP 410 Gone)
+   - When expired, the system automatically resets the delta token
+   - Performs a full sync to get a fresh delta link
+   - Logs a warning for monitoring purposes
+
+#### Benefits
+
+- **Efficiency**: Only syncs changes since last sync, not all emails
+- **Performance**: Faster sync times, especially for users with large mailboxes
+- **Bandwidth**: Reduces API calls and data transfer
+- **Real-time Updates**: Can detect deleted messages and handle them appropriately
+
+#### Implementation Details
+
+- Delta tokens are stored per-user in the `SyncState` table
+- The system handles pagination automatically (follows `@odata.nextLink` until `@odata.deltaLink` is received)
+- Deleted messages are identified by the `@removed` property in the response
+- Threads are automatically updated when messages are deleted (insights regenerated if needed)
+
+#### Example Flow
+
+```
+Sync 1 (Initial):
+  → GET /me/mailFolders/inbox/messages/delta
+  → Receives 50 messages + deltaLink: "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=..."
+  → Stores deltaLink in SyncState
+
+Sync 2 (Incremental, 5 min later):
+  → GET [stored deltaLink]
+  → Receives 3 new messages + 1 deleted message + new deltaLink
+  → Updates threads, handles deletion, stores new deltaLink
+
+Sync 3 (Incremental, 5 min later):
+  → GET [stored deltaLink]
+  → Receives 0 changes + new deltaLink
+  → No processing needed, just updates deltaLink
+```
+
 ### Background Job Queue
 
 Email sync operations run asynchronously using **BullMQ** with Redis:
@@ -447,6 +504,63 @@ The system includes a **scheduled email sync** that automatically enqueues sync 
   - `0 0 */6 * * *` - Every 6 hours
 
 The scheduler runs automatically when the API server starts and continues running in the background.
+
+### Thread Deduplication and Selective AI Insights
+
+The system implements intelligent thread deduplication and only generates AI insights for threads that were actually modified, avoiding unnecessary API calls and costs.
+
+#### Thread Deduplication
+
+Threads are automatically deduplicated using Microsoft Graph's `conversationId`:
+
+- **Unique Constraint**: Database enforces uniqueness on `(userId, conversationId)`
+- **Upsert Pattern**: Uses `upsertByConversationId` which:
+  - **Creates** a new thread if the conversation doesn't exist
+  - **Updates** existing thread metadata (subject, lastMessageAt) if it already exists
+- **Result**: Multiple messages from the same email conversation are always grouped into a single thread, regardless of when they arrive
+
+#### Selective AI Insights Generation
+
+AI insights are only generated for threads that were **actually modified**, not for every thread in every sync:
+
+1. **New/Updated Messages**: When messages are added or updated:
+   - Thread is synced with new messages
+   - `generateThreadInsights()` is called once per modified thread
+   - Insights are generated or updated with the latest message context
+
+2. **Deleted Messages**: When messages are deleted:
+   - System tracks which threads were affected by deletions
+   - Only threads that still have remaining messages are processed
+   - `updateThreadAfterDeletions()` regenerates insights for affected threads
+
+3. **Avoiding Duplicate Calls**: The system prevents calling the AI agent twice for the same thread:
+   - Tracks threads that need insights in `affectedThreadIds` set
+   - If a thread is synced with new messages AND had deletions, it's removed from `affectedThreadIds` after syncing
+   - This ensures `generateThreadInsights()` is called exactly once per modified thread
+
+#### Example Scenario
+
+```
+Sync Cycle:
+  - 3 new messages in Thread A (conversationId: "conv-123")
+  - 2 messages deleted from Thread B (conversationId: "conv-456")
+  - 1 new message in Thread B (conversationId: "conv-456")
+
+Processing:
+  1. Thread A: Sync messages → Generate insights (1 AI call)
+  2. Thread B: Sync new message → Generate insights (1 AI call)
+  3. Thread B: Remove from affectedThreadIds (already processed)
+  4. Thread B: Skip deletion handling (already synced)
+
+Result: Only 2 AI calls instead of 3 (avoided duplicate for Thread B)
+```
+
+#### Benefits
+
+- **Cost Efficiency**: Reduces OpenAI API calls by only processing modified threads
+- **Performance**: Faster sync times by skipping unchanged threads
+- **Data Consistency**: Ensures insights always reflect the current state of the thread
+- **Smart Deduplication**: Handles edge cases where the same thread appears in both new messages and deletions
 
 ### Rate Limiting
 
